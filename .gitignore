@@ -16,3 +16,6 @@ Thumbs.db
 
 # 本地工作记忆（不上传）
 .workbuddy/
+
+# 发行包构建产物
+dist/

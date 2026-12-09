@@ -16,6 +16,21 @@
 
 详细步骤、防火墙、后台运行、开机自启见下方「运行方式」。
 
+### 发行包（每个平台单独一个，不能混用）
+
+Windows 的可执行文件是 PE 格式、Linux 是 ELF 格式，两者不通用，所以要按系统下载对应的包：
+
+| 平台 | 包名 | 解压后内容 |
+| --- | --- | --- |
+| Windows 64 位 | `share_server_v3.1.0_windows_amd64.zip` | `share_server.exe` + `config.json` + `README.md` |
+| Linux 64 位（x86_64 服务器 / PC） | `share_server_v3.1.0_linux_amd64.tar.gz` | `share_server` + `config.json` + `README.md` |
+| Linux ARM64（树莓派 4/5、ARM 云主机） | `share_server_v3.1.0_linux_arm64.tar.gz` | 同上 |
+
+- 包里已含配置与说明，**解压即用**，目标机器不需要装 Go。
+- Linux 包内已保留可执行权限；如果解压工具丢了权限，执行一次 `chmod +x share_server` 即可。
+- 同一发布页提供 `SHA256SUMS.txt`，校验方式：`sha256sum -c SHA256SUMS.txt`。
+- 需要源码或自己编译，直接 clone 仓库，按上面「运行方式」的命令构建。
+
 ## 功能
 
 | 功能 | 说明 |
