@@ -63,7 +63,7 @@ go build -o share_server .         # Linux / macOS
 首次启动会在程序同目录生成默认 `config.json`，随后打印本机访问地址：
 
 ```
-ShareServer v3.0 (Go) 已启动
+ShareServer v3.1 (Go) 已启动
   配置文件 : D:\share\config.json
   数据目录 : D:\share\share_data
   监听地址 : 0.0.0.0:8080
@@ -85,7 +85,9 @@ go build -ldflags "-s -w" -o share_server.exe .                    # 可选：�
 
 ## 配置文件
 
-`config.json` 与程序放在一起即可；完整字段如下：
+`config.json` 与程序放在一起即可。**文件里每一项都写了中文注释**，直接打开就能看懂，改哪项看哪段注释即可。
+
+文件支持 `//` 单行注释、`/* */` 块注释，以及最后一项后面多一个逗号——这些都不是标准 JSON 语法，但程序会先把注释和多余逗号清理掉再解析，所以可以放心写说明。
 
 | 字段 | 默认值 | 说明 |
 | --- | --- | --- |
@@ -98,18 +100,7 @@ go build -ldflags "-s -w" -o share_server.exe .                    # 可选：�
 | `open_browser` | `true` | Windows 启动后自动打开浏览器 |
 | `log_requests` | `false` | 是否打印每次访问日志（排障时打开） |
 
-```json
-{
-  "host": "0.0.0.0",
-  "port": 8080,
-  "data_dir": "share_data",
-  "max_text_mb": 200,
-  "max_file_mb": 2048,
-  "poll_ms": 2000,
-  "open_browser": true,
-  "log_requests": false
-}
-```
+删掉某一项不会报错，程序会用默认值补上；想把配置恢复初始状态，直接删掉 `config.json`，下次启动会重新生成一份带完整注释的默认配置。
 
 ### 最常改的两项：端口、存储位置
 

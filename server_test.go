@@ -1,6 +1,9 @@
 package main
 
 import (
+	"encoding/json"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -66,5 +69,76 @@ func TestConfigDefaultsFillMissingFields(t *testing.T) {
 	bad.Port = 70000
 	if err := bad.validate(); err == nil {
 		t.Fatal("端口越界应当校验失败")
+	}
+}
+
+func TestCleanJSONKeepsURLsAndDropsComments(t *testing.T) {
+	src := `{
+  // 行注释
+  "port": 8080,
+  "url": "http://example.com/a//b", // 行尾注释
+  /* 块注释 */
+  "path": "D:\\share\\data",
+}`
+	var v struct {
+		Port int    `json:"port"`
+		URL  string `json:"url"`
+		Path string `json:"path"`
+	}
+	if err := json.Unmarshal(cleanJSON([]byte(src)), &v); err != nil {
+		t.Fatalf("清理注释后仍无法解析: %v", err)
+	}
+	if v.Port != 8080 || v.URL != "http://example.com/a//b" || v.Path != `D:\share\data` {
+		t.Fatalf("解析结果不对: %+v", v)
+	}
+}
+
+func TestLoadConfigWithComments(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.json")
+	content := `{
+  "port": 9123,            // 端口
+  "data_dir": "data//共享", // 相对路径，故意带双斜杠
+}`
+	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := loadConfig(path)
+	if err != nil {
+		t.Fatalf("带注释的配置应当能读取: %v", err)
+	}
+	if cfg.Port != 9123 || cfg.DataDir != "data//共享" {
+		t.Fatalf("配置值不对: %+v", cfg)
+	}
+	if cfg.Host != "0.0.0.0" || cfg.MaxFileMB != 2048 || !cfg.OpenBrowser {
+		t.Fatalf("缺失字段未补默认值: %+v", cfg)
+	}
+	want := filepath.Join(dir, "data", "共享")
+	if cfg.dataPath() != want {
+		t.Fatalf("dataPath = %q, 期望 %q", cfg.dataPath(), want)
+	}
+}
+
+func TestGeneratedConfigIsReadableAndLoads(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.json")
+	cfg := defaultConfig()
+	cfg.path = path
+	if err := writeDefaultConfig(path, cfg); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(data), "监听端口") {
+		t.Fatal("生成的默认配置缺少中文说明")
+	}
+	got, err := loadConfig(path)
+	if err != nil {
+		t.Fatalf("生成的默认配置应可直接读取: %v", err)
+	}
+	if got.Port != 8080 || got.DataDir != "share_data" {
+		t.Fatalf("默认配置值不对: %+v", got)
 	}
 }

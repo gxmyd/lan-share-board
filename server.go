@@ -15,7 +15,7 @@ import (
 	"time"
 )
 
-const version = "3.0"
+const version = "3.1"
 
 // WebServer 承载全部 HTTP 路由，行为与原版 Python 实现一一对应。
 type WebServer struct {
