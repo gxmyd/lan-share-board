@@ -7,6 +7,15 @@
 - 前端用 `go:embed` 打进二进制，部署只需「一个 exe + 一个 config.json」
 - 数据格式与旧版 Python 完全兼容，直接替换程序即可沿用原有 `share_data/`
 
+## 一分钟上手
+
+| 系统 | 怎么跑起来 |
+| --- | --- |
+| **Windows** | 双击 `share_server.exe`（与 `config.json` 放同一目录）→ 出现黑窗口即已启动，浏览器会自动打开 |
+| **Linux** | 终端执行 `chmod +x share_server && ./share_server` |
+
+详细步骤、防火墙、后台运行、开机自启见下方「运行方式」。
+
 ## 功能
 
 | 功能 | 说明 |
@@ -50,31 +59,66 @@ share_data/
 └── files/          # 上传的文件本体
 ```
 
-## 快速开始
+## 运行方式（Windows / Linux）
 
-前置要求：**Go 1.21+**（只在编译时需要，运行不需要）。
+Go 只在**编译时**需要，运行时目标机器什么都不用装。先编出对应系统的可执行文件：
 
 ```bash
-go build -o share_server.exe .     # Windows
-go build -o share_server .         # Linux / macOS
-./share_server.exe                 # 或 ./share_server
+go build -o share_server.exe .   # 编 Windows 版
+go build -o share_server .       # 编 Linux / macOS 版
 ```
 
-首次启动会在程序同目录生成默认 `config.json`，随后打印本机访问地址：
+### Windows：双击 `share_server.exe`
+
+1. 把 `share_server.exe` 和 `config.json` 放在同一个固定目录，例如 `D:\share\`。
+2. **双击 `share_server.exe`** 就启动了。会弹出一个黑色命令窗口，打印监听地址；默认还会自动打开浏览器。
+3. 本机访问 `http://127.0.0.1:8080/`；其他设备访问窗口里列出的 `http://192.168.x.x:8080/`（IP 以窗口显示为准）。
+4. 第一次运行若弹出 Windows 防火墙提示，勾选「专用网络」并点「允许访问」；没有弹出就按下面「放行防火墙」手动加规则。
+5. **关掉那个黑窗口就是停止服务**；想正常退出按 `Ctrl+C`。
+
+不习惯双击，也可以在 `cmd` 里运行：
+
+```bat
+D:
+cd D:\share
+share_server.exe
+```
+
+### Linux：终端执行 `./share_server`
+
+```bash
+# 1. 放到固定目录（示例：家目录下的 share）
+mkdir -p ~/share && cd ~/share
+# 把 share_server 和 config.json 拷进来
+
+# 2. 赋执行权限（从压缩包/别的机器拷过来常会丢权限，执行一次即可）
+chmod +x share_server
+
+# 3. 启动
+./share_server
+```
+
+- 前台运行：关掉终端或按 `Ctrl+C` 就停止。
+- 后台运行：`nohup ./share_server > share.log 2>&1 &`，日志看 `share.log`。
+- 查本机 IP：`hostname -I`。
+- 有防火墙时放行端口：`sudo ufw allow 8080/tcp`（端口按 `config.json` 改）。
+- 想开机自启，用后面的 systemd 配置。
+
+### 首次启动的输出
 
 ```
 ShareServer v3.1 (Go) 已启动
-  配置文件 : D:\share\config.json
-  数据目录 : D:\share\share_data
+  配置文件 : /home/user/share/config.json
+  数据目录 : /home/user/share/share_data
   监听地址 : 0.0.0.0:8080
   大小限制 : 文字 200MB / 单文件 2048MB
 其他设备访问地址：
   http://192.168.1.10:8080/
 ```
 
-本机访问 `http://127.0.0.1:8080/`，其他设备访问 `http://本机IP:8080/`。
+首次启动会在程序同目录自动生成带注释的 `config.json`。
 
-交叉编译（在 Windows 上编 Linux/树莓派版本同理）：
+### 交叉编译（在 Windows 上编 Linux / 树莓派版本）
 
 ```bash
 GOOS=linux   GOARCH=amd64 go build -o share_server_linux_amd64 .
@@ -127,34 +171,16 @@ go build -ldflags "-s -w" -o share_server.exe .                    # 可选：�
 - 命令行可临时覆盖端口，便于多开测试：`./share_server.exe -port 9000`。
 - 只有改 `config.json` 会持久生效，`-port` 仅为本次运行。
 
-## 各平台部署
+## 其他平台与补充
 
-### Windows
+### Windows 放行防火墙（别的设备打不开时）
 
-1. 编译或直接使用 `share_server.exe`，与 `config.json` 放到同一固定目录（如 `D:\share\`）。
-2. 双击或在 `cmd` 中运行：
+控制面板 → Windows Defender 防火墙 → 高级设置 → 入站规则 → 新建规则 → 端口 → TCP → 填 `config.json` 里的端口（默认 8080）→ 允许连接 → 起个名字保存。
 
-   ```bat
-   D:
-   cd D:\share
-   share_server.exe
-   ```
+也可以一条命令搞定（管理员 PowerShell）：
 
-3. 查 IP：`ipconfig`，找「IPv4 地址」（形如 `192.168.x.x`）。
-4. 放行防火墙：控制面板 → Windows Defender 防火墙 → 高级设置 → 入站规则 → 新建规则 → 端口 → TCP → 填 `config.json` 里的端口 → 允许连接。
-
-### Linux / 树莓派
-
-```bash
-# 方案一：目标机有 Go，直接编译
-go build -o share_server .
-# 方案二：在别的机器交叉编译后拷过去
-#   GOOS=linux GOARCH=arm64 go build -o share_server .
-
-mkdir -p ~/share && cp share_server config.json ~/share/
-cd ~/share && ./share_server
-hostname -I                       # 查 IP
-sudo ufw allow 8080/tcp           # 有防火墙时放行（改成你的端口）
+```powershell
+New-NetFirewallRule -DisplayName "LAN Share Board" -Direction Inbound -Protocol TCP -LocalPort 8080 -Action Allow
 ```
 
 ### macOS
@@ -238,6 +264,7 @@ journalctl -u share -f          # 看日志
 - **别的设备打不开**：确认服务在运行、在同一局域网、防火墙已放行 `config.json` 里的端口、IP 填的是运行服务那台机器的。
 - **换端口后打不开**：访问地址里的端口要一起改；防火墙规则也要按新端口放行。
 - **端口被占用**：启动时会明确提示，改 `config.json` 的 `port` 后重启，或用 `-port 9000` 临时换一个。
+- **双击后黑窗口被我关了**：关窗口就等于停止服务（没有做托盘常驻）。想长期运行就让它开着，或按「开机自启动」配置成计划任务/服务。
 - **能绑 80 端口吗**：Linux/macOS 需 root（`sudo ./share_server`），建议直接用 8080。
 - **数据会丢吗**：索引是原子写入；删除文件是物理删除、不可恢复。重要内容请自行备份 `share_data/`。
 - **支持文件夹上传吗**：暂不支持，当前为平铺文件列表。
