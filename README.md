@@ -1,9 +1,11 @@
-# 局域网共享剪贴板（share_server）
+# 局域网共享剪贴板（Go 版）
 
-局域网内共享剪贴板 + 文件协作工具。部署到任意一台机器后，同网段的电脑/手机/平板打开 `http://IP:8080/`，看到的是同一份内容，文字与文件实时同步。
+局域网内共享剪贴板 + 文件协作工具。部署到任意一台机器，同网段的电脑/手机/平板打开 `http://IP:8080/`，看到的是同一份内容，文字与文件实时同步。
 
-- 纯 Python 标准库，**零第三方依赖**，单文件实现
-- 跨平台：Windows / Linux / macOS / 树莓派 / Android（Termux）
+- **Go 标准库实现，零第三方依赖**，编译后是单个可执行文件，目标机器无需装任何运行环境
+- **配置外置**：端口、监听地址、数据目录、大小限制都在 `config.json` 里改，不用动代码
+- 前端用 `go:embed` 打进二进制，部署只需「一个 exe + 一个 config.json」
+- 数据格式与旧版 Python 完全兼容，直接替换程序即可沿用原有 `share_data/`
 
 ## 功能
 
@@ -13,26 +15,34 @@
 | 文件上传/下载 | 多选或拖拽上传，点击下载 |
 | 删除 | 单个删除或一键清空，**物理删除磁盘文件** |
 | 上传预览 | 选中文件先进入「待上传」列表，点「上传」才入库 |
-| 实时同步 | 所有页面约 2 秒自动刷新 |
+| 实时同步 | 所有页面按配置间隔（默认 2 秒）自动刷新 |
 | 并发安全 | 多人同时上传/删除/改文字不冲突 |
 
-## 技术栈
+## 技术实现
 
-- 后端：Python 3 标准库 `http.server`（多线程），无 Web 框架
-- 存储：`manifest.json` 存文字与文件索引，文件本体存 `share_data/files/`
-- 并发：`threading.Lock` + 临时文件原子替换
-- 前端：原生 HTML / CSS / JS（`fetch`），无框架
-- 同步：前端每 2 秒轮询 `/state`（不用 WebSocket，保持零依赖）
-- 大文件：1MB 分块流式读写，不整体载入内存
+| 关注点 | 做法 |
+| --- | --- |
+| HTTP 服务 | `net/http`，路由手写分发，行为与原版接口一一对应 |
+| 存储 | `share_data/manifest.json` 存文字与文件索引，文件本体存 `share_data/files/<id>` |
+| 并发 | 全局 `sync.Mutex`，索引读写串行化 |
+| 落盘安全 | 临时文件 + 原子 `rename`（Windows 下带重试），进程中断不会留下半截 JSON |
+| 大文件 | 1MB 分块流式拷贝，上传下载都不整体载入内存 |
+| 前端 | 原生 HTML/CSS/JS，`go:embed` 内嵌；轮询 `/state`，不用 WebSocket |
+| 退出 | 收到 Ctrl+C 后优雅关闭，5 秒超时兜底 |
 
 ## 目录结构
 
 ```
-share_server.py   # 主程序（唯一需要运行的文件）
-README.md
+config.json        # 配置文件（首次运行自动生成）
+config.go          # 配置加载、校验
+main.go            # 启动流程、IP 探测、优雅退出
+server.go          # HTTP 路由与处理器
+store.go           # manifest 与文件读写
+web/index.html     # 前端页面（编译时内嵌）
+legacy/            # 旧版 Python 实现（仅存档参考）
 ```
 
-运行后自动生成数据目录（与 `share_server.py` **同一个目录**）：
+运行期自动生成数据目录（位置由 `data_dir` 决定，默认与配置文件同级）：
 
 ```
 share_data/
@@ -40,72 +50,144 @@ share_data/
 └── files/          # 上传的文件本体
 ```
 
-例如 `share_server.py` 放在 `E:\莫移达\share_server_windows\`，数据就存在 `E:\莫移达\share_server_windows\share_data\`；Linux 同理，脚本放哪，数据就存哪。
-
 ## 快速开始
 
-前置要求：装好 **Python 3**（建议 3.8+）。无需 nginx / MySQL / 宝塔，也无需 `pip install`。
+前置要求：**Go 1.21+**（只在编译时需要，运行不需要）。
 
 ```bash
-python3 share_server.py          # Windows 上若报错，改用 python share_server.py
+go build -o share_server.exe .     # Windows
+go build -o share_server .         # Linux / macOS
+./share_server.exe                 # 或 ./share_server
 ```
 
-启动后：本机访问 `http://127.0.0.1:8080/`，其他设备访问 `http://本机IP:8080/`。
+首次启动会在程序同目录生成默认 `config.json`，随后打印本机访问地址：
+
+```
+ShareServer v3.0 (Go) 已启动
+  配置文件 : D:\share\config.json
+  数据目录 : D:\share\share_data
+  监听地址 : 0.0.0.0:8080
+  大小限制 : 文字 200MB / 单文件 2048MB
+其他设备访问地址：
+  http://192.168.1.10:8080/
+```
+
+本机访问 `http://127.0.0.1:8080/`，其他设备访问 `http://本机IP:8080/`。
+
+交叉编译（在 Windows 上编 Linux/树莓派版本同理）：
+
+```bash
+GOOS=linux   GOARCH=amd64 go build -o share_server_linux_amd64 .
+GOOS=linux   GOARCH=arm64 go build -o share_server_linux_arm64 .   # 树莓派 4/5、ARM 云主机
+GOOS=windows GOARCH=amd64 go build -o share_server.exe .
+go build -ldflags "-s -w" -o share_server.exe .                    # 可选：减小体积
+```
+
+## 配置文件
+
+`config.json` 与程序放在一起即可；完整字段如下：
+
+| 字段 | 默认值 | 说明 |
+| --- | --- | --- |
+| `host` | `0.0.0.0` | 监听地址。`0.0.0.0` 允许局域网访问；只想本机用可改 `127.0.0.1` |
+| `port` | `8080` | **监听端口，改这里即可换端口** |
+| `data_dir` | `share_data` | 数据目录；相对路径以配置文件所在目录为基准，也可写绝对路径 |
+| `max_text_mb` | `200` | 单次文字上限（MB） |
+| `max_file_mb` | `2048` | 单个文件上限（MB） |
+| `poll_ms` | `2000` | 页面自动刷新间隔（毫秒），最小 500 |
+| `open_browser` | `true` | Windows 启动后自动打开浏览器 |
+| `log_requests` | `false` | 是否打印每次访问日志（排障时打开） |
+
+```json
+{
+  "host": "0.0.0.0",
+  "port": 8080,
+  "data_dir": "share_data",
+  "max_text_mb": 200,
+  "max_file_mb": 2048,
+  "poll_ms": 2000,
+  "open_browser": true,
+  "log_requests": false
+}
+```
+
+### 最常改的两项：端口、存储位置
+
+**改端口**：把 `"port": 8080` 改成别的（如 `9000`），重启服务，访问地址同步改成 `http://IP:9000/`；如果开了防火墙，新端口也要放行。
+
+**改存储位置**（`data_dir`，改完重启生效）：
+
+| `data_dir` 写法 | 数据实际落在 |
+| --- | --- |
+| `"share_data"` | 配置文件同目录的 `share_data/`（默认） |
+| `"data/share"` | 配置文件同目录的 `data/share/`，多级目录自动创建 |
+| `"D:/铁路共享/剪贴板数据"` | 该绝对路径；Windows 写 `"D:\\铁路共享\\剪贴板数据"` 也行 |
+| `"/mnt/usb/share_data"` | Linux 挂载盘同理 |
+
+- 目录不存在会自动创建；中文、空格路径都可直接用。
+- 想**迁移已有数据**：先停服务 → 把整个 `share_data/` 目录搬到新位置 → 把 `data_dir` 指向它 → 启动。索引里的文件 ID 与存放路径无关，搬完即可正常下载。
+- 注意 `data_dir` 指向的目录要有写权限（Linux 下别指向 `/root` 之类）。
+
+行为说明：
+
+- **端口改完需重启服务**才生效；若端口被占用，启动时会直接提示改哪个文件的哪个字段。
+- 配置文件查找顺序：`-config 指定路径` → 程序同目录 → 当前工作目录；都没有就自动生成默认配置。
+- 旧配置缺字段会**自动补默认值**，多余字段忽略；端口越界、格式错误等启动即报错并指出文件路径。
+- 命令行可临时覆盖端口，便于多开测试：`./share_server.exe -port 9000`。
+- 只有改 `config.json` 会持久生效，`-port` 仅为本次运行。
 
 ## 各平台部署
 
 ### Windows
 
-1. 安装 Python：<https://www.python.org/downloads/> ，安装时**务必勾选 `Add Python to PATH`**。
-2. 验证：`Win+R` → `cmd` → `python --version`。
-3. 把 `share_server.py` 放到固定目录（如 `D:\share\`）后启动：
+1. 编译或直接使用 `share_server.exe`，与 `config.json` 放到同一固定目录（如 `D:\share\`）。
+2. 双击或在 `cmd` 中运行：
 
    ```bat
    D:
    cd D:\share
-   python share_server.py
+   share_server.exe
    ```
 
-4. 查 IP：`ipconfig`，找「IPv4 地址」（形如 `192.168.x.x`）。
-5. 放行防火墙：控制面板 → Windows Defender 防火墙 → 高级设置 → 入站规则 → 新建规则 → 端口 → TCP `8080` → 允许连接 → 保存。
-
-其他设备用 `http://你的IP:8080/` 访问。
+3. 查 IP：`ipconfig`，找「IPv4 地址」（形如 `192.168.x.x`）。
+4. 放行防火墙：控制面板 → Windows Defender 防火墙 → 高级设置 → 入站规则 → 新建规则 → 端口 → TCP → 填 `config.json` 里的端口 → 允许连接。
 
 ### Linux / 树莓派
 
 ```bash
-python3 --version                 # 没有则：sudo apt update && sudo apt install -y python3
-mkdir -p ~/share && cd ~/share    # 把 share_server.py 放进来
-python3 share_server.py
+# 方案一：目标机有 Go，直接编译
+go build -o share_server .
+# 方案二：在别的机器交叉编译后拷过去
+#   GOOS=linux GOARCH=arm64 go build -o share_server .
+
+mkdir -p ~/share && cp share_server config.json ~/share/
+cd ~/share && ./share_server
 hostname -I                       # 查 IP
-sudo ufw allow 8080/tcp           # 有防火墙时放行
+sudo ufw allow 8080/tcp           # 有防火墙时放行（改成你的端口）
 ```
 
 ### macOS
 
 ```bash
-python3 --version                         # 没有则：brew install python3
-cd ~/share && python3 share_server.py     # 先放入 share_server.py
-ipconfig getifaddr en0                    # 查 IP
+go build -o share_server .
+./share_server
+ipconfig getifaddr en0            # 查 IP
 ```
 
-首次运行若提示是否允许 Python 接受入站连接，选「允许」。
+首次运行若提示是否允许接受入站连接，选「允许」。
 
 ### Android（Termux）
 
 ```bash
-pkg update && pkg upgrade -y
-pkg install -y python openssh
-nano share_server.py              # 粘贴代码，Ctrl+O 保存、Ctrl+X 退出
-python3 share_server.py
-ip addr show wlan0                # 找 inet 后的 192.168.x.x
+pkg install -y golang
+cd ~ && go build -o share_server .   # 在放有源码的目录中执行
+./share_server
+ip addr show wlan0                   # 找 inet 后的 192.168.x.x
 ```
 
-可选远程管理：`passwd` 设密码、`sshd` 启动（监听 8022），电脑上 `ssh -p 8022 用户名@手机IP`。
+也可在电脑上 `GOOS=linux GOARCH=arm64` 交叉编译后 `scp`/`adb push` 到手机运行。
 
 ## 开机自启动
-
-**Windows（任务计划程序）**：`Win+R` → `taskschd.msc` → 创建基本任务 → 触发器「计算机启动时」→ 操作「启动程序」：程序填 `python.exe` 路径（`where python` 查）、参数填 `share_server.py` 路径、起始于脚本所在目录。
 
 **Linux / macOS（systemd）**：新建 `/etc/systemd/system/share.service`：
 
@@ -117,7 +199,8 @@ After=network.target
 [Service]
 Type=simple
 User=你的用户名
-ExecStart=/usr/bin/python3 /home/你的用户名/share/share_server.py
+WorkingDirectory=/home/你的用户名/share
+ExecStart=/home/你的用户名/share/share_server
 Restart=always
 RestartSec=5
 
@@ -127,37 +210,12 @@ WantedBy=multi-user.target
 
 ```bash
 sudo systemctl daemon-reload && sudo systemctl enable --now share
+journalctl -u share -f          # 看日志
 ```
 
-**临时后台运行**：`nohup python3 share_server.py > /dev/null 2>&1 &`
+**Windows（任务计划程序）**：`Win+R` → `taskschd.msc` → 创建基本任务 → 触发器「计算机启动时」→ 操作「启动程序」：程序填 `share_server.exe` 的完整路径，起始于填其所在目录（这样配置文件和 `share_data` 才能定位正确）。
 
-**Android（Termux:Boot）**：从 F-Droid 安装 `Termux:Boot`，新建 `~/.termux/boot/start-share.sh`：
-
-```sh
-#!/data/data/com.termux/files/usr/bin/sh
-cd ~
-exec python3 share_server.py
-```
-
-```bash
-chmod +x ~/.termux/boot/start-share.sh
-```
-
-## 配置
-
-改 `share_server.py` 顶部变量，改完重启服务：
-
-| 变量 | 默认 | 说明 |
-| --- | --- | --- |
-| `PORT` | `8080` | 监听端口 |
-| `MAX_TEXT` | 200MB | 单次文字上限 |
-| `MAX_FILE` | 200MB | 单个文件上限 |
-| `CHUNK` | 1MB | 分块读写大小 |
-| `HERE` | 脚本同目录 | 数据存储根目录 |
-
-## 使用说明
-
-页面分三块：**文字**（输入后点「上传」保存）、**文件**（选择/拖拽文件 → 进入「待上传」列表 → 点「上传」入库，也可「清除选中」）、**文件列表**（单个下载或删除，删除为物理删除、不可恢复）。
+**临时后台运行**：`nohup ./share_server > /tmp/share.log 2>&1 &`
 
 ## HTTP 接口
 
@@ -167,16 +225,30 @@ chmod +x ~/.termux/boot/start-share.sh
 | `GET` | `/state` | 当前全部内容 JSON |
 | `POST` | `/text` | 保存文字（body 为文字） |
 | `POST` | `/upload?name=文件名` | 上传文件（body 为内容） |
-| `GET` | `/file/<id>` | 下载文件 |
+| `GET` | `/file/<id>` | 下载文件（带中文文件名） |
 | `POST` | `/delete/<id>` | 删除文件 |
+| `POST` | `/clear_text` | 清空文字 |
 | `POST` | `/clear_files` | 清空文件 |
+
+`HEAD` 请求返回同样的响应头（不返回 body），便于脚本探测。
+
+## 与旧版 Python 实现的差异
+
+老版本保留在 `legacy/share_server.py`（含历史说明），两版**数据格式完全一致**，可直接切换：
+
+- 换成 Go 程序后沿用原有 `share_data/` 即可，文字与文件列表原样保留；反之退回 Python 版也能读。
+- 端口原先写死在代码里，现在改为 `config.json` 的 `port`；大小限制、刷新间隔同样外置。
+- 修正了旧版「上限已改为 2GB、报错文案仍写 200MB」的不一致，提示语现在跟随配置。
+- 新增：单文件二进制部署、`-port` 临时覆盖、访问日志开关、优雅退出、下载时的 `nosniff` 与更严格的路径校验。
+- 行为保持不变的部分：轮询同步、未保存文字不被覆盖、上传先进待传队列、删除即物理删除、启动清理孤儿文件、Windows 启动自动开浏览器。
 
 ## 常见问题
 
-- **别的设备打不开**：确认服务在运行、在同一局域网、Windows 已放行 8080、IP 填的是运行服务那台机器的。
-- **8080 被占用**：改 `PORT` 后重启。
-- **能绑 80 端口吗**：Linux/macOS 需 root（`sudo python3 share_server.py`），建议直接用 8080。
-- **文件占空间吗**：存在 `share_data/files/`，会占磁盘；删除即物理删除。
+- **别的设备打不开**：确认服务在运行、在同一局域网、防火墙已放行 `config.json` 里的端口、IP 填的是运行服务那台机器的。
+- **换端口后打不开**：访问地址里的端口要一起改；防火墙规则也要按新端口放行。
+- **端口被占用**：启动时会明确提示，改 `config.json` 的 `port` 后重启，或用 `-port 9000` 临时换一个。
+- **能绑 80 端口吗**：Linux/macOS 需 root（`sudo ./share_server`），建议直接用 8080。
+- **数据会丢吗**：索引是原子写入；删除文件是物理删除、不可恢复。重要内容请自行备份 `share_data/`。
 - **支持文件夹上传吗**：暂不支持，当前为平铺文件列表。
 - **多人同时用会乱吗**：不会，后端有全局锁保证一致性。
 

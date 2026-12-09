@@ -1,0 +1,10 @@
+{
+  "host": "0.0.0.0",
+  "port": 8080,
+  "data_dir": "share_data",
+  "max_text_mb": 200,
+  "max_file_mb": 2048,
+  "poll_ms": 2000,
+  "open_browser": true,
+  "log_requests": false
+}

@@ -1,0 +1,18 @@
+# 运行数据
+share_data/
+
+# 编译产物
+share_server
+share_server.exe
+*.exe
+*.test
+*.out
+
+# 编辑器
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+
+# 本地工作记忆（不上传）
+.workbuddy/
