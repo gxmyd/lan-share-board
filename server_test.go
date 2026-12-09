@@ -142,3 +142,20 @@ func TestGeneratedConfigIsReadableAndLoads(t *testing.T) {
 		t.Fatalf("默认配置值不对: %+v", got)
 	}
 }
+
+func TestUnknownKeyHints(t *testing.T) {
+	hints := unknownKeyHints(cleanJSON([]byte(`{
+	  "dat_dir": "x",     // 少写了一个 a
+	  "port": 8080,
+	  "note": "随便加的一项"
+	}`)))
+	if len(hints) != 2 {
+		t.Fatalf("应提示 2 个未知项，实际 %d: %v", len(hints), hints)
+	}
+	if !strings.Contains(hints[0], "data_dir") {
+		t.Fatalf("dat_dir 应被猜测为 data_dir，实际提示: %s", hints[0])
+	}
+	if strings.Contains(hints[1], "是不是想写") {
+		t.Fatalf("完全无关的键不该乱猜: %s", hints[1])
+	}
+}

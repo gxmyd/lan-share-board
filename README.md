@@ -146,6 +146,15 @@ go build -ldflags "-s -w" -o share_server.exe .                    # 可选：�
 
 删掉某一项不会报错，程序会用默认值补上；想把配置恢复初始状态，直接删掉 `config.json`，下次启动会重新生成一份带完整注释的默认配置。
 
+### `data_dir` 的“默认”到底指哪里
+
+- 不写这一项、或保持 `"data_dir": "share_data"`，数据就放在 **config.json 所在文件夹**里的 `share_data/` 目录。
+- 判断基准是**配置文件的位置**，不是命令行的当前目录。例：程序和配置都在 `D:\share\`——
+  - 双击 `share_server.exe` → 数据在 `D:\share\share_data\`
+  - 在 `C:\` 下打开 cmd 执行 `D:\share\share_server.exe` → 仍是 `D:\share\share_data\`
+- 写绝对路径（如 `"D:/share_data"`）就完全按写的走，与程序放在哪无关。
+- 字段名写错（如把 `data_dir` 写成 `dat_dir`），启动时会提示「未知配置项已忽略」，这一项等于没写，用的还是默认位置。
+
 ### 最常改的两项：端口、存储位置
 
 **改端口**：把 `"port": 8080` 改成别的（如 `9000`），重启服务，访问地址同步改成 `http://IP:9000/`；如果开了防火墙，新端口也要放行。

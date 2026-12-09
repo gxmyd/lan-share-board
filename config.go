@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 )
 
@@ -93,8 +94,15 @@ func loadConfig(explicit string) (Config, error) {
 	// 允许 UTF-8 BOM，避免记事本另存后解析失败
 	data = []byte(strings.TrimPrefix(string(data), "\ufeff"))
 	// 允许 // 与 /* */ 注释、行尾多余逗号，方便直接在配置里写说明
-	if err := json.Unmarshal(cleanJSON(data), &cfg); err != nil {
+	clean := cleanJSON(data)
+	if err := json.Unmarshal(clean, &cfg); err != nil {
 		return cfg, fmt.Errorf("配置文件格式错误（%s）: %w", path, err)
+	}
+	if msgs := unknownKeyHints(clean); len(msgs) > 0 {
+		// 字段名写错时 JSON 不会报错，只会被忽略；这里主动提示，避免「改了却不生效」
+		for _, m := range msgs {
+			fmt.Printf("配置提示：%s（文件 %s）\n", m, path)
+		}
 	}
 	if err := cfg.validate(); err != nil {
 		return cfg, fmt.Errorf("配置不合法（%s）: %w", path, err)
@@ -130,7 +138,9 @@ func defaultConfigTemplate(cfg Config) []byte {
   "host": %q,
 
   // 数据存储目录（文字和上传的文件都放这里）。
-  // 相对路径以本配置文件所在目录为基准；也可以写绝对路径，例如 "D:/share_data"
+  // 默认值 share_data 表示：和本配置文件同一个文件夹下的 share_data 文件夹；
+  // 从哪个目录启动都不影响（双击、cmd、计划任务结果一样）。
+  // 也可以写绝对路径，例如 "D:/share_data" 或 "D:\\share_data"。
   "data_dir": %q,
 
   // 单次上传文字的大小上限，单位 MB
@@ -280,4 +290,86 @@ func (c *Config) maxTextBytes() int64 {
 
 func (c *Config) maxFileBytes() int64 {
 	return int64(c.MaxFileMB) * 1024 * 1024
+}
+
+// 已知配置项，用于发现写错的字段名。
+var knownConfigKeys = map[string]bool{
+	"host":         true,
+	"port":         true,
+	"data_dir":     true,
+	"max_text_mb":  true,
+	"max_file_mb":  true,
+	"poll_ms":      true,
+	"open_browser": true,
+	"log_requests": true,
+}
+
+// unknownKeyHints 找出配置里不认识的项，并尽量猜出用户想写哪一项。
+func unknownKeyHints(data []byte) []string {
+	var raw map[string]json.RawMessage
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return nil
+	}
+	keys := make([]string, 0, len(raw))
+	for k := range raw {
+		if !knownConfigKeys[k] {
+			keys = append(keys, k)
+		}
+	}
+	sort.Strings(keys)
+
+	out := make([]string, 0, len(keys))
+	for _, k := range keys {
+		if guess := closestKnownKey(k); guess != "" {
+			out = append(out, fmt.Sprintf("未知配置项 %q 已忽略，是不是想写 %q？", k, guess))
+		} else {
+			out = append(out, fmt.Sprintf("未知配置项 %q 已忽略", k))
+		}
+	}
+	return out
+}
+
+// closestKnownKey 返回与 key 最接近且差异不超过 2 个字符的已知项，找不到返回空串。
+func closestKnownKey(key string) string {
+	lower := strings.ToLower(key)
+	best, bestDist := "", 3
+	for k := range knownConfigKeys {
+		d := editDistance(lower, k)
+		if d < bestDist || (d == bestDist && k < best) {
+			best, bestDist = k, d
+		}
+	}
+	return best
+}
+
+// editDistance 计算两个短字符串的编辑距离（插入/删除/替换各算 1）。
+func editDistance(a, b string) int {
+	ra, rb := []rune(a), []rune(b)
+	prev := make([]int, len(rb)+1)
+	cur := make([]int, len(rb)+1)
+	for j := 0; j <= len(rb); j++ {
+		prev[j] = j
+	}
+	for i := 1; i <= len(ra); i++ {
+		cur[0] = i
+		for j := 1; j <= len(rb); j++ {
+			cost := 1
+			if ra[i-1] == rb[j-1] {
+				cost = 0
+			}
+			cur[j] = minInt(prev[j]+1, cur[j-1]+1, prev[j-1]+cost)
+		}
+		prev, cur = cur, prev
+	}
+	return prev[len(rb)]
+}
+
+func minInt(vals ...int) int {
+	m := vals[0]
+	for _, v := range vals[1:] {
+		if v < m {
+			m = v
+		}
+	}
+	return m
 }
