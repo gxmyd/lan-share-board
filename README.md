@@ -216,7 +216,66 @@ ip addr show wlan0                   # 找 inet 后的 192.168.x.x
 
 ## 开机自启动
 
-**Linux / macOS（systemd）**：新建 `/etc/systemd/system/share.service`：
+### Windows：用任务计划程序（推荐）
+
+1. `Win+R` → 输入 `taskschd.msc` → 右侧点「创建任务」（不要用「创建基本任务」，选项不全）。
+2. **常规**页：
+   - 名称填 `共享剪贴板`，位置保持 `\`
+   - 描述可写「局域网共享剪贴板服务（端口 8080）」
+   - 安全选项选 **「只在用户登录时运行」**（不需要密码，最不容易失败）
+   - 右下角 **「隐藏」不要勾**：它只是把任务从任务列表里藏起来，**不会隐藏程序窗口**；勾了以后你自己也找不到这个任务
+   - 「不存储密码」「使用最高权限运行」都不勾（除非要把端口改成 80）
+3. **触发器**页 → 新建 → 开始任务选 **「登录时」** → 确定。
+4. **操作**页 → 新建：
+   - 程序或脚本：`D:\share\share_server.exe`（换成你的实际路径）
+   - 添加参数（可选）：`-config "D:\share\config.json"`（配置就在 exe 同目录时可留空）
+   - 起始于：`D:\share`（建议填，保证配置和数据目录定位正确）
+5. **条件**页：笔记本可取消「只有在计算机使用交流电源时才启动」。
+6. **设置**页：勾「允许按需运行任务」；「如果任务已在运行，则以下规则适用」选「不启动新实例」。
+7. 点「确定」。选「只在用户登录时运行」不会弹密码框，正常应直接保存成功。
+
+建好后这样验证：
+
+```bat
+:: 能查到就说明任务建成了
+schtasks /query /tn "共享剪贴板" /v /fo LIST
+
+:: 手动跑一次
+schtasks /run /tn "共享剪贴板"
+
+:: 看到进程即为启动成功
+tasklist | findstr share_server
+```
+
+然后浏览器打开 `http://127.0.0.1:8080/` 确认页面正常。
+
+停止与删除：
+
+```bat
+schtasks /end    /tn "共享剪贴板"
+schtasks /delete /tn "共享剪贴板" /f
+```
+
+**找不到任务**：任务计划程序 → 菜单「查看」→ 勾选「显示隐藏的任务」（之前勾了「隐藏」才会这样）。
+
+**想无窗口运行**，三种办法：
+
+- 把第 4 步的「程序或脚本」改成 `powershell.exe`，「添加参数」填：
+
+  ```
+  -NoProfile -WindowStyle Hidden -Command "Start-Process -FilePath 'D:\share\share_server.exe' -WindowStyle Hidden"
+  ```
+
+  「起始于」仍填 `D:\share`。任务只负责把服务在后台拉起来，自己马上退出。
+
+- 或者安全选项改「不管用户是否登录都要运行」：任务不进桌面会话，完全没有窗口，注销后也活着；但点「确定」时要输入本机账户密码，微软账户要填 `MicrosoftAccount\邮箱`，本地账户没设密码则走不通。
+- 或者编译时去掉控制台：`go build -ldflags="-H windowsgui" -o share_server.exe .`，程序本身没有黑框，代价是看不到日志输出。
+
+**注意**：任务计划方式启动时看不到启动日志。若页面打不开，先用双击方式跑一遍，确认端口没被占用、配置没问题，再切回来。
+
+### Linux（systemd）
+
+新建 `/etc/systemd/system/share.service`：
 
 ```ini
 [Unit]
@@ -239,8 +298,6 @@ WantedBy=multi-user.target
 sudo systemctl daemon-reload && sudo systemctl enable --now share
 journalctl -u share -f          # 看日志
 ```
-
-**Windows（任务计划程序）**：`Win+R` → `taskschd.msc` → 创建基本任务 → 触发器「计算机启动时」→ 操作「启动程序」：程序填 `share_server.exe` 的完整路径，起始于填其所在目录（这样配置文件和 `share_data` 才能定位正确）。
 
 **临时后台运行**：`nohup ./share_server > /tmp/share.log 2>&1 &`
 
